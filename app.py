@@ -113,38 +113,36 @@ def dashboard():
 
 #===============================추가================================
 
-# 1. 외출 모드 1단계: 교통 정보 페이지 (Jinja2 렌더링용)
+# ===================================================================
+# 외출 모드 시퀀스 (교통 -> 할 일 -> 날씨 -> 소지품)
+# ===================================================================
+
+# 1단계: 교통 정보 페이지 (시작점)
 @app.route("/traffic")
 def traffic_page():
     now = datetime.now(tz)
     
-    # [날씨 정보] traffic.html 하단 스크립트에서 참조하기 위해 필요
-    weather = get_openweather(Config.OWM_API_KEY, Config.HOME_LAT, Config.HOME_LON)
-
-    # [버스 정보] TAGO 서비스 연동 (Config의 정류장 좌표 기준)
+    # [버스 정보] TAGO 서비스 연동
     eta_min = None
     chosen_stop = None
     arrivals_preview = []
     try:
-        # services.tago 모듈에서 근처 정류장 검색
         near = get_nearby_stops(Config.TAGO_SERVICE_KEY, Config.BUS_STOP_LAT, Config.BUS_STOP_LON, num_rows=1)
         if near.get("ok") and near["stops"]:
             chosen_stop = near["stops"][0]
-            # 해당 정류장의 실시간 도착 정보 조회
             arr = get_arrivals_by_stop(Config.TAGO_SERVICE_KEY, Config.TAGO_CITY_CODE, chosen_stop["nodeId"])
             eta_min = arr.get("eta_min")
             arrivals_preview = (arr.get("arrivals") or [])[:5]
     except Exception as e:
         print(f"Bus API Error: {e}")
 
-    # [택시 정보] 카카오 모빌리티 (Config의 목적지 기준)
+    # [택시 정보] 카카오 모빌리티
     taxi = get_taxi_time(
         Config.KAKAO_REST_API_KEY, 
         Config.HOME_LAT, Config.HOME_LON,
         Config.DEST_LAT, Config.DEST_LON
     )
 
-    # HTML이 요구하는 모든 변수명을 일치시켜 전송
     return render_template(
         "traffic.html", 
         now=now.strftime("%H:%M"),
@@ -152,62 +150,10 @@ def traffic_page():
         dest_name=Config.DEST_NAME,
         stop=chosen_stop,
         eta_min=eta_min,
-        arrivals_preview=arrivals_preview,
-        weather=weather
+        arrivals_preview=arrivals_preview
     )
 
-# 2. app.js의 목적지 검색 자동완성을 위한 API
-@app.route("/api/search_destination")
-def api_search_destination():
-    query = request.args.get("q", "").strip()
-    if not query:
-        return jsonify({"ok": False, "error": "검색어가 없습니다"})
-    
-    from services.kakao_local import search_keyword
-    search_result = search_keyword(Config.KAKAO_REST_API_KEY, query, x=Config.HOME_LON, y=Config.HOME_LAT)
-    
-    if not search_result.get("ok") or not search_result.get("places"):
-        return jsonify({"ok": False, "error": "검색 결과 없음"})
-    
-    place = search_result["places"][0]
-    taxi_result = get_taxi_time(Config.KAKAO_REST_API_KEY, Config.HOME_LAT, Config.HOME_LON, place["lat"], place["lon"])
-    
-    return jsonify({
-        "ok": True,
-        "destination": {"name": place["name"], "address": place["address"], "lat": place["lat"], "lon": place["lon"]},
-        "taxi": taxi_result if taxi_result.get("ok") else None,
-        "all_places": search_result["places"]
-    })
-
-# 3. app.js의 정시 도착 확률 계산을 위한 API
-@app.route("/api/commute_probability", methods=["POST"])
-def api_commute_prob():
-    from logic.commute_probability import compute_probabilities
-    data = request.json
-    arrive_hhmm = data.get("arrive_hhmm")
-    dest = data.get("dest", {})
-    
-    # 예시: 현재 시간 기준으로 남은 시간 및 확률 계산 로직 연동
-    probs = compute_probabilities(
-        time_budget_min=30, # 임시 테스트값
-        taxi_duration_min=15, 
-        taxi_distance_m=5000,
-        bus_wait_min=5,
-        subway_wait_min=3
-    )
-    return jsonify({
-        "ok": True, 
-        "now": datetime.now(tz).strftime("%H:%M"), 
-        "probabilities": probs,
-        "time_budget_min": 30,
-        "arrive_hhmm": arrive_hhmm
-    })
-
-# 4. 터치 인터랙션 수신 (415 에러 방지용)
-@app.route("/api/interaction", methods=['POST'])
-def handle_user_interaction():
-    return jsonify({"status": "success"}), 200
-
+# 2단계: 할 일 체크 (traffic.html에서 이동)
 @app.route("/todo")
 def todo_page():
     ics_url = os.environ.get("SMARTMIRROR_ICS_URL", "").strip()
@@ -222,13 +168,133 @@ def todo_page():
         now=datetime.now(tz).strftime("%H:%M")
     )
 
-# 할 일 완료 체크를 위한 API
+# 3단계: 날씨 체크 (todo.html에서 이동)
+@app.route("/weather")
+def weather_page():
+    now = datetime.now(tz)
+    weather = get_openweather(Config.OWM_API_KEY, Config.HOME_LAT, Config.HOME_LON)
+    
+    precip_prob = float(weather.get("precip_prob", 0.0)) if weather.get("ok") else 0.0
+    briefing = {
+        "action_points": [
+            "기상 정보를 확인하고 마지막 소지품을 점검하세요.",
+            "오늘도 안전하고 즐거운 하루 되세요!"
+        ]
+    }
+
+    return render_template(
+        "weather.html",
+        now=now.strftime("%m월 %d일 %H:%M"),
+        weather=weather if weather.get("ok") else {"temp": None, "feels_like": None, "humidity": 0, "weather_desc": "데이터 오류"},
+        precip_prob=precip_prob,
+        briefing=briefing
+    )
+
+# 4단계: 소지품 체크 (weather.html에서 이동 - 최종 단계)
+@app.route("/checklist")
+def checklist_page():
+    # 날씨 상태(비/눈)에 따라 우산 항목을 동적으로 보여주기 위해 날씨 정보 참조
+    weather = get_openweather(Config.OWM_API_KEY, Config.HOME_LAT, Config.HOME_LON)
+    precip_prob = float(weather.get("precip_prob", 0.0)) if weather.get("ok") else 0.0
+    
+    # DB에서 사용자 등록 소지품 가져오기
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        items = conn.execute("SELECT * FROM items ORDER BY miss DESC").fetchall()
+    
+    return render_template(
+        "checklist.html",
+        weather=weather,
+        precip_prob=precip_prob,
+        user_items=[dict(i) for i in items]
+    )
+
+# ===================================================================
+# 보조 API 및 인터랙션
+# ===================================================================
+
 @app.route("/api/todo/complete", methods=["POST"])
 def complete_todo():
-    data = request.json
-    # 여기서 필요하다면 append_outcome_log 로직을 호출하여 파일에 기록합니다.
-    # 지금은 성공 응답만 보냅니다.
     return jsonify({"ok": True})
+
+@app.route("/api/interaction", methods=['POST'])
+def handle_user_interaction():
+    return jsonify({"status": "success"}), 200
+
+# 목적지 검색 및 확률 계산 API (기존 유지)
+# ... api_search_destination 및 api_commute_prob 코드 ...
+
+# 2. app.js의 목적지 검색 자동완성을 위한 API
+@app.route("/api/search_destination")
+def api_search_destination():
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"ok": False, "error": "검색어가 없습니다"})
+    
+    # 카카오 로컬 API를 사용하여 장소 검색
+    from services.kakao_local import search_keyword
+    search_result = search_keyword(Config.KAKAO_REST_API_KEY, query, x=Config.HOME_LON, y=Config.HOME_LAT)
+    
+    if not search_result.get("ok") or not search_result.get("places"):
+        return jsonify({"ok": False, "error": "검색 결과 없음"})
+    
+    # 검색된 첫 번째 장소를 기준으로 택시 소요 시간 계산
+    place = search_result["places"][0]
+    taxi_result = get_taxi_time(
+        Config.KAKAO_REST_API_KEY, 
+        Config.HOME_LAT, Config.HOME_LON, 
+        place["lat"], place["lon"]
+    )
+    
+    return jsonify({
+        "ok": True,
+        "destination": {
+            "name": place["name"], 
+            "address": place["address"], 
+            "lat": place["lat"], 
+            "lon": place["lon"]
+        },
+        "taxi": taxi_result if taxi_result.get("ok") else None,
+        "all_places": search_result["places"]
+    })
+
+# app.py 내의 api_commute_prob 함수 부분
+@app.route("/api/commute_probability", methods=["POST"])
+def api_commute_prob():
+    from logic.commute_probability import compute_probabilities
+    data = request.json
+    arrive_hhmm = data.get("arrive_hhmm") # 사용자 입력 시간 (예: "09:00")
+    dest = data.get("dest", {})
+    
+    # 1. 현재 시간과 입력된 도착 시간 사이의 여유 시간(time_budget) 계산
+    now = datetime.now(tz)
+    try:
+        target_time = datetime.strptime(arrive_hhmm, "%H:%M").replace(
+            year=now.year, month=now.month, day=now.day
+        )
+        target_time = tz.localize(target_time)
+        
+        # 만약 입력된 시간이 이미 지났다면 내일로 처리하거나 알림
+        time_budget_min = (target_time - now).total_seconds() / 60
+        if time_budget_min < 0:
+            time_budget_min += 1440 # 24시간 추가
+    except:
+        time_budget_min = 30 # 기본값
+
+    # 2. 실제 계산 로직 호출 (여기서는 기존 로직에 time_budget 전달)
+    probs = compute_probabilities(
+        time_budget_min=time_budget_min,
+        taxi_duration_min=15, # 실제 taxi_time 연동 필요
+        taxi_distance_m=5000,
+        bus_wait_min=5,
+        subway_wait_min=3
+    )
+    
+    return jsonify({
+        "ok": True, 
+        "probabilities": probs,
+        "arrive_hhmm": arrive_hhmm
+    })
 
 #===================================================================
 

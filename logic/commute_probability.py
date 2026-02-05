@@ -132,45 +132,4 @@ def compute_probabilities(
             detail={"walk_to_stop": walk_to_stop, "wait_min": round(wait, 1), "in_vehicle_min": round(in_vehicle, 1), "wait_estimated": wait_estimated}
         )
 
-    # ---- 지하철 ----
-    if base is None:
-        out["subway"] = ModeResult(ok=False, mode="subway", error="지하철 근사 계산에 필요한 기준(택시시간)이 없음")
-    elif is_early_morning and (not subway_available or subway_wait_min is None):
-        # 새벽 시간대 + 정보 없음 → 운행 없음
-        out["subway"] = ModeResult(
-            ok=True, mode="subway", mean_min=0.0, std_min=0.0,
-            p_on_time=0.0,
-            factors=["현재 지하철 운행 없음 (새벽 시간대)"],
-            detail={"not_operating": True}
-        )
-    else:
-        # 일반 시간대 or 실시간 정보 있음
-        walk_to_station = 7.0
-        if subway_wait_min is not None:
-            wait = float(subway_wait_min)
-            wait_estimated = False
-        else:
-            wait = 6.0  # 정보 없으면 평균 대기시간 사용
-            wait_estimated = True
-        in_vehicle = base * 1.25 + 5.0  # 지하철은 비교적 일정 (버스보다 낮게)
-        mean = walk_to_station + wait + in_vehicle
-        std = max(4.0, mean * 0.22)     # 지하철 변동성 중간(22%)
-        p = ontime_prob(time_budget_min, mean, std)
-
-        factors = []
-        if wait_estimated:
-            factors.append("실시간 정보 없음 (평균 대기시간 사용)")
-        if wait >= 8:
-            factors.append("다음 열차까지 대기")
-        if mean > time_budget_min:
-            factors.append("시간이 촉박")
-        out["subway"] = ModeResult(
-            ok=True, mode="subway", mean_min=round(mean, 1), std_min=round(std, 1),
-            p_on_time=round(p, 3),
-            factors=factors,
-            detail={"walk_to_station": walk_to_station, "wait_min": round(wait, 1), "in_vehicle_min": round(in_vehicle, 1), "wait_estimated": wait_estimated}
-        )
-
-    # dict로 변환
-    return {k: asdict(v) for k, v in out.items()}
 
