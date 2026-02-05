@@ -1,12 +1,48 @@
+# 1. 가상환경 (용량이 크고 각자 환경이 다름)
+h1/
+env/
+bin/
+lib/
+include/
+
+# 2. 파이썬 컴파일 캐시 (불필요한 파일)
+__pycache__/
+*.py[cod]
+
+# 3. 데이터베이스 및 로그 (개인정보 포함 가능성)
+*.db
+*.log
+
+# 4. 설정 파일 및 비밀 키
 .env
+config.py  # 만약 여기에 비밀번호나 IP를 몰아넣으셨다면 제외하세요!
+
+# 5. OS 및 툴 설정
+.DS_Store
+.vscode/
+
+# 이미지 파일 제외 (학습용/식별용 얼굴 사진)
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.bmp
+
+# 특정 폴더(예: faces/)를 통째로 제외하고 싶을 때
+faces/
+known_faces/
+
+# 설정 및 비밀 키 파일
+config.py
+.env
+*.db
+*.log
+
+# 파이썬 가상환경 및 캐시
 h1/
 __pycache__/
 *.pyc
-venv/
-.env
-__pycache__/
-*.db
-h1/
-.env
-__pycache__/
-*.db
+
+# 로그 및 결과 파일
+outcome_log.txt
+user_data.json

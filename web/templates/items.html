@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>소지품 등록</title>
+</head>
+<body>
+  <h2>소지품 등록</h2>
+
+  <input id="name" placeholder="예: 차키">
+  <button onclick="add()">등록</button>
+
+  <ul>
+    {% for i in items %}
+      <li>{{ i.name }} (까먹음 {{ i.miss }}회)</li>
+    {% endfor %}
+  </ul>
+
+  <a href="/checklist">체크 시작</a>
+
+<script>
+async function add(){
+  const name = document.getElementById("name").value;
+  await fetch("/api/items/add", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name})
+  });
+  location.reload();
+}
+</script>
+</body>
+</html>

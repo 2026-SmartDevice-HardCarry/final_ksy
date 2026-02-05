@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>체크리스트</title>
+</head>
+<body>
+
+{% if not has_items %}
+  <p>등록된 소지품이 없습니다.</p>
+  <a href="/items">등록하러 가기</a>
+{% else %}
+  <h2 id="name">로딩중...</h2>
+  <p id="reason"></p>
+
+  <button onclick="send('ok')">챙겼다</button>
+  <button onclick="send('forgot')">까먹었다</button>
+{% endif %}
+
+<script>
+let sid = null;
+let cur = null;
+
+async function start(){
+  const r = await fetch("/api/checklist/start");
+  const d = await r.json();
+  sid = d.session_id;
+  show(d.item);
+}
+
+function show(item){
+  if(!item){
+    document.body.innerHTML = "<h2>모두 확인 완료 👍</h2><a href='/items'>목록</a>";
+    return;
+  }
+  cur = item;
+  document.getElementById("name").innerText = item.name;
+  document.getElementById("reason").innerText = item.reason;
+}
+
+async function send(act){
+  const r = await fetch("/api/checklist/submit", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      session_id: sid,
+      item: cur.name,
+      action: act
+    })
+  });
+  const d = await r.json();
+  show(d.next_item);
+}
+
+{% if has_items %}
+start();
+{% endif %}
+</script>
+</body>
+</html>
